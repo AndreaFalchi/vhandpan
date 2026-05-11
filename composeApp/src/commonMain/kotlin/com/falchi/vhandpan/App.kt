@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,33 +39,143 @@ fun App() {
         val soundPlayer = remember { getSoundPlayer() }
 
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column {
-                // Header Area
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        "VHANDPAN",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 4.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    Text("MUSICAL SCALE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                    LazyRow(contentPadding = PaddingValues(vertical = 8.dp)) {
-                        items(HandpanScale.entries) { scale ->
+            BoxWithConstraints {
+                val isLandscape = maxWidth > maxHeight
+
+                if (isLandscape) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        // Left Column: Controls
+                        Surface(
+                            modifier = Modifier
+                                .width(300.dp)
+                                .fillMaxHeight(),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 4.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(16.dp)
+                            ) {
+                                Text(
+                                    "VHANDPAN",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 2.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                                
+                                Spacer(modifier = Modifier.height(24.dp))
+                                
+                                ControlPanel(
+                                    selectedScale = selectedScale,
+                                    onScaleChange = { selectedScale = it },
+                                    octaveOffset = octaveOffset,
+                                    onOctaveChange = { octaveOffset = it },
+                                    sustainEnabled = sustainEnabled,
+                                    onSustainChange = { sustainEnabled = it },
+                                    vibrationEnabled = vibrationEnabled,
+                                    onVibrationToggle = { vibrationEnabled = it },
+                                    vibrationLength = vibrationLength,
+                                    onVibrationLengthChange = { vibrationLength = it },
+                                    isLandscape = true
+                                )
+                            }
+                        }
+
+                        // Right Box: Play Area
+                        Box(modifier = Modifier.weight(1f)) {
+                            HandpanView(
+                                scale = selectedScale,
+                                soundPlayer = soundPlayer,
+                                vibrationEnabled = vibrationEnabled,
+                                vibrationLength = vibrationLength,
+                                octaveOffset = octaveOffset,
+                                sustainEnabled = sustainEnabled
+                            )
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Top Area: Controls
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 4.dp
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    "VHANDPAN",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 4.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                ControlPanel(
+                                    selectedScale = selectedScale,
+                                    onScaleChange = { selectedScale = it },
+                                    octaveOffset = octaveOffset,
+                                    onOctaveChange = { octaveOffset = it },
+                                    sustainEnabled = sustainEnabled,
+                                    onSustainChange = { sustainEnabled = it },
+                                    vibrationEnabled = vibrationEnabled,
+                                    onVibrationToggle = { vibrationEnabled = it },
+                                    vibrationLength = vibrationLength,
+                                    onVibrationLengthChange = { vibrationLength = it },
+                                    isLandscape = false
+                                )
+                            }
+                        }
+
+                        // Bottom Area: Play Area
+                        Box(modifier = Modifier.weight(1f)) {
+                            HandpanView(
+                                scale = selectedScale,
+                                soundPlayer = soundPlayer,
+                                vibrationEnabled = vibrationEnabled,
+                                vibrationLength = vibrationLength,
+                                octaveOffset = octaveOffset,
+                                sustainEnabled = sustainEnabled
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ControlPanel(
+    selectedScale: HandpanScale,
+    onScaleChange: (HandpanScale) -> Unit,
+    octaveOffset: Int,
+    onOctaveChange: (Int) -> Unit,
+    sustainEnabled: Boolean,
+    onSustainChange: (Boolean) -> Unit,
+    vibrationEnabled: Boolean,
+    onVibrationToggle: (Boolean) -> Unit,
+    vibrationLength: Float,
+    onVibrationLengthChange: (Float) -> Unit,
+    isLandscape: Boolean
+) {
+    Column {
+        Text("MUSICAL SCALE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        if (isLandscape) {
+            // Vertical list for landscape
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                HandpanScale.entries.chunked(2).forEach { rowScales ->
+                    Row {
+                        rowScales.forEach { scale ->
                             FilterChip(
                                 selected = selectedScale == scale,
-                                onClick = { selectedScale = scale },
-                                label = { Text(scale.scaleName) },
-                                modifier = Modifier.padding(end = 8.dp),
+                                onClick = { onScaleChange(scale) },
+                                label = { Text(scale.scaleName, fontSize = 10.sp) },
+                                modifier = Modifier.padding(end = 4.dp, bottom = 4.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary
@@ -71,79 +183,142 @@ fun App() {
                             )
                         }
                     }
-
-                    Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFF333333))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Octave Controls
-                        Column {
-                            Text("OCTAVE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                FilledTonalButton(
-                                    onClick = { if (octaveOffset > -2) octaveOffset-- },
-                                    modifier = Modifier.height(36.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp)
-                                ) { Text("-") }
-                                Text(
-                                    octaveOffset.toString(),
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                FilledTonalButton(
-                                    onClick = { if (octaveOffset < 2) octaveOffset++ },
-                                    modifier = Modifier.height(36.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp)
-                                ) { Text("+") }
-                            }
-                        }
-
-                        // Sustain Toggle
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("SUSTAIN", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                            Switch(
-                                checked = sustainEnabled,
-                                onCheckedChange = { sustainEnabled = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
-                            )
-                        }
-
-                        // Vibration Controls
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("VIBRATION", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (vibrationEnabled) {
-                                    Slider(
-                                        value = vibrationLength,
-                                        onValueChange = { vibrationLength = it },
-                                        modifier = Modifier.width(80.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Checkbox(
-                                    checked = vibrationEnabled,
-                                    onCheckedChange = { vibrationEnabled = it!! }
-                                )
-                            }
-                        }
-                    }
                 }
-
-                // Play Area
-                Box(modifier = Modifier.weight(1f)) {
-                    HandpanView(
-                        scale = selectedScale,
-                        soundPlayer = soundPlayer,
-                        vibrationEnabled = vibrationEnabled,
-                        vibrationLength = vibrationLength,
-                        octaveOffset = octaveOffset,
-                        sustainEnabled = sustainEnabled
+            }
+        } else {
+            // Horizontal lazy row for portrait
+            LazyRow(contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(HandpanScale.entries) { scale ->
+                    FilterChip(
+                        selected = selectedScale == scale,
+                        onClick = { onScaleChange(scale) },
+                        label = { Text(scale.scaleName) },
+                        modifier = Modifier.padding(end = 8.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     )
                 }
             }
         }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFF333333))
+
+        val controlsModifier = if (isLandscape) Modifier.fillMaxWidth() else Modifier.fillMaxWidth()
+        
+        if (isLandscape) {
+            // Stacked controls for landscape sidebar
+            ControlItem("OCTAVE") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(
+                        onClick = { if (octaveOffset > -2) onOctaveChange(octaveOffset - 1) },
+                        modifier = Modifier.height(32.dp).weight(1f),
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("-") }
+                    Text(
+                        octaveOffset.toString(),
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    FilledTonalButton(
+                        onClick = { if (octaveOffset < 2) onOctaveChange(octaveOffset + 1) },
+                        modifier = Modifier.height(32.dp).weight(1f),
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("+") }
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            ControlItem("SUSTAIN") {
+                Switch(
+                    checked = sustainEnabled,
+                    onCheckedChange = onSustainChange,
+                    colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            ControlItem("RESONANCE") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Slider(
+                        value = vibrationLength,
+                        onValueChange = onVibrationLengthChange,
+                        modifier = Modifier.weight(1f),
+                        enabled = vibrationEnabled
+                    )
+                    Checkbox(
+                        checked = vibrationEnabled,
+                        onCheckedChange = { onVibrationToggle(it ?: false) }
+                    )
+                }
+            }
+        } else {
+            // Side-by-side controls for portrait
+            Row(
+                modifier = controlsModifier,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("OCTAVE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(
+                            onClick = { if (octaveOffset > -2) onOctaveChange(octaveOffset - 1) },
+                            modifier = Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) { Text("-") }
+                        Text(
+                            octaveOffset.toString(),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        FilledTonalButton(
+                            onClick = { if (octaveOffset < 2) onOctaveChange(octaveOffset + 1) },
+                            modifier = Modifier.height(36.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) { Text("+") }
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("SUSTAIN", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Switch(
+                        checked = sustainEnabled,
+                        onCheckedChange = onSustainChange,
+                        colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("RESONANCE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (vibrationEnabled) {
+                            Slider(
+                                value = vibrationLength,
+                                onValueChange = onVibrationLengthChange,
+                                modifier = Modifier.width(80.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Checkbox(
+                            checked = vibrationEnabled,
+                            onCheckedChange = { onVibrationToggle(it ?: false) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ControlItem(label: String, content: @Composable () -> Unit) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+        Spacer(modifier = Modifier.height(4.dp))
+        content()
     }
 }
