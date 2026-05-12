@@ -33,7 +33,7 @@ fun App() {
     MaterialTheme(colorScheme = darkThemeColors) {
         var selectedScale by remember { mutableStateOf(HandpanScale.CELTIC_MINOR) }
         var vibrationEnabled by remember { mutableStateOf(true) }
-        var vibrationLength by remember { mutableStateOf(0.5f) }
+        var vibrationLength by remember { mutableStateOf(2f) }
         var octaveOffset by remember { mutableStateOf(0) }
         var sustainEnabled by remember { mutableStateOf(false) }
         val soundPlayer = remember { getSoundPlayer() }
@@ -241,22 +241,29 @@ fun ControlPanel(
             
             Spacer(modifier = Modifier.height(16.dp))
             
-            ControlItem("RESONANCE") {
+            ControlItem("VIBRATION LENGTH") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(
                         value = vibrationLength,
                         onValueChange = onVibrationLengthChange,
+                        valueRange = 0f..10f,
+                        steps = 4,
                         modifier = Modifier.weight(1f),
                         enabled = vibrationEnabled
                     )
+                    Text(
+                        text = "${vibrationLength.toInt()}s",
+                        modifier = Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Checkbox(
                         checked = vibrationEnabled,
-                        onCheckedChange = { onVibrationToggle(it ?: false) }
+                        onCheckedChange = { onVibrationToggle(it) }
                     )
                 }
             }
         } else {
-            // Side-by-side controls for portrait
+            // Side-by-side controls for portrait: Octave and Sustain
             Row(
                 modifier = controlsModifier,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -291,21 +298,33 @@ fun ControlPanel(
                         colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.primary)
                     )
                 }
+            }
 
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("RESONANCE", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Vibration on a new line for portrait
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("VIBRATION LENGTH (sec)", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    Spacer(modifier = Modifier.weight(1f))
+                    Checkbox(
+                        checked = vibrationEnabled,
+                        onCheckedChange = { onVibrationToggle(it) }
+                    )
+                }
+                if (vibrationEnabled) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (vibrationEnabled) {
-                            Slider(
-                                value = vibrationLength,
-                                onValueChange = onVibrationLengthChange,
-                                modifier = Modifier.width(80.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Checkbox(
-                            checked = vibrationEnabled,
-                            onCheckedChange = { onVibrationToggle(it ?: false) }
+                        Slider(
+                            value = vibrationLength,
+                            onValueChange = onVibrationLengthChange,
+                            valueRange = 0f..10f,
+                            steps = 4,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = vibrationLength.toInt().toString(),
+                            modifier = Modifier.padding(start = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }

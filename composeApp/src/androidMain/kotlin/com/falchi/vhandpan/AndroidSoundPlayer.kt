@@ -4,6 +4,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.exp
@@ -11,12 +13,101 @@ import kotlin.math.exp
 class AndroidSoundPlayer : SoundPlayer {
     private val sampleRate = 44100
     private val activeTracks = ConcurrentHashMap<String, AudioTrack>()
+    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    
+    // Limit the total number of simultaneous tracks to prevent native crashes
+    private val maxSimultaneousTracks = 20
+    private val allTracks = mutableListOf<Pair<Long, AudioTrack>>()
 
     override fun playNote(note: String, transposition: Int, sustained: Boolean, resonance: Float) {
-        stopNote(note)
+        synchronized(this) {
+            stopNote(note)
+            ensureTrackLimit()
+        }
 
         val frequency = noteToFrequency(note, transposition)
-        val audioTrack = AudioTrack.Builder()
+        
+        if (sustained) {
+            val audioTrack = createAudioTrack(sampleRate * 2) // 2s buffer for loop
+            val cycleSamples = (sampleRate / frequency).toInt().coerceAtLeast(10)
+            val samples = ShortArray(cycleSamples)
+            val normalizedResonance = resonance / 10f
+            
+            for (i in 0 until cycleSamples) {
+                val t = i.toDouble() / sampleRate
+                val vibrato = 1.0 + (sin(2.0 * PI * 10.0 * t) * 0.01 * normalizedResonance)
+                val freq = frequency * vibrato
+                var sample = sin(2.0 * PI * freq * t) * 0.35
+                sample += sin(2.0 * PI * freq * 2.0 * t) * 0.12
+                sample += sin(2.0 * PI * freq * 3.0 * t) * 0.06
+                
+                val finalSample = (sample * Short.MAX_VALUE * 0.5)
+                samples[i] = finalSample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            
+            audioTrack.write(samples, 0, cycleSamples)
+            audioTrack.setLoopPoints(0, cycleSamples, -1)
+            audioTrack.play()
+            activeTracks[note] = audioTrack
+            synchronized(this) {
+                allTracks.add(System.currentTimeMillis() to audioTrack)
+            }
+        } else {
+            val duration = resonance.toDouble().coerceAtLeast(0.2)
+            val numSamples = (sampleRate * duration).toInt()
+            val bufferSize = numSamples * 2
+            
+            val audioTrack = try {
+                createAudioTrack(bufferSize)
+            } catch (e: Exception) {
+                return // Fail gracefully if we can't create more
+            }
+
+            val baseDecay = 4.6 / duration 
+            val normalizedResonance = resonance / 10f
+            val samples = ShortArray(numSamples)
+            
+            for (i in 0 until numSamples) {
+                val t = i.toDouble() / sampleRate
+                
+                // Lower gains and cleaner synthesis to prevent clipping when multiple notes ring
+                var sample = sin(2.0 * PI * frequency * t) * 0.4 * exp(-baseDecay * t)
+                sample += sin(2.0 * PI * frequency * 2.0 * t) * 0.15 * exp(-baseDecay * 1.5 * t)
+                sample += sin(2.0 * PI * frequency * 3.0 * t) * 0.08 * exp(-baseDecay * 2.0 * t)
+                
+                // Cleaner beating effect
+                val beating = 1.0 + (sin(2.0 * PI * 12.0 * t) * 0.08 * normalizedResonance * exp(-baseDecay * 0.5 * t))
+                
+                if (i < 300) { // Reduced strike noise
+                    sample += (Math.random() * 2 - 1) * 0.05 * (1.0 - i/300.0)
+                }
+
+                // Final gain reduction to 0.4 (from 0.7) to allow more simultaneous notes without noise
+                val finalSample = (sample * Short.MAX_VALUE * 0.4 * beating)
+                samples[i] = finalSample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            
+            audioTrack.write(samples, 0, numSamples)
+            audioTrack.play()
+            
+            synchronized(this) {
+                allTracks.add(System.currentTimeMillis() to audioTrack)
+            }
+
+            scheduler.schedule({
+                synchronized(this) {
+                    try {
+                        audioTrack.stop()
+                        audioTrack.release()
+                        allTracks.removeAll { it.second == audioTrack }
+                    } catch (e: Exception) {}
+                }
+            }, (duration * 1000).toLong() + 100, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun createAudioTrack(bufferSizeInBytes: Int): AudioTrack {
+        return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -30,71 +121,30 @@ class AndroidSoundPlayer : SoundPlayer {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(sampleRate * 2)
+            .setBufferSizeInBytes(bufferSizeInBytes)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
+    }
 
-        if (sustained) {
-            // Sustained: Add a bit of vibrato based on resonance
-            val cycleSamples = (sampleRate / frequency).toInt().coerceAtLeast(10)
-            val samples = ShortArray(cycleSamples)
-            for (i in 0 until cycleSamples) {
-                val t = i.toDouble() / sampleRate
-                // Resonance adds a subtle frequency wobble (vibrato)
-                val vibrato = 1.0 + (sin(2.0 * PI * 5.0 * t) * 0.005 * resonance)
-                val freq = frequency * vibrato
-                
-                var sample = sin(2.0 * PI * freq * t) * 0.5
-                sample += sin(2.0 * PI * freq * 2.0 * t) * 0.2
-                sample += sin(2.0 * PI * freq * 3.0 * t) * 0.1
-                
-                samples[i] = (sample * Short.MAX_VALUE * 0.6).toInt().toShort()
-            }
-            audioTrack.write(samples, 0, cycleSamples)
-            audioTrack.setLoopPoints(0, cycleSamples, -1)
-            audioTrack.play()
-            activeTracks[note] = audioTrack
-        } else {
-            // Transient: Resonance affects the decay duration
-            val duration = 1.0 + (resonance * 2.0) // 1s to 3s duration
-            val numSamples = (sampleRate * duration).toInt()
-            val samples = ShortArray(numSamples)
-            
-            for (i in 0 until numSamples) {
-                val t = i.toDouble() / sampleRate
-                // Decay is slower if resonance is high
-                val decayFactor = 3.0 / (1.0 + resonance)
-                val decay = exp(-decayFactor * i / (sampleRate * 1.0))
-                
-                var sample = sin(2.0 * PI * frequency * t) * 0.6 * exp(-2.0 * t)
-                sample += sin(2.0 * PI * frequency * 2.0 * t) * 0.3 * exp(-4.0 * t)
-                sample += sin(2.0 * PI * frequency * 3.0 * t) * 0.15 * exp(-6.0 * t)
-                
-                if (i < 500) {
-                    sample += (Math.random() * 2 - 1) * 0.1 * (1.0 - i/500.0)
-                }
-
-                samples[i] = (sample * Short.MAX_VALUE * 0.7 * decay).toInt().toShort()
-            }
-            audioTrack.write(samples, 0, numSamples)
-            audioTrack.play()
-            
-            Thread {
-                try {
-                    Thread.sleep((duration * 1000).toLong())
-                    audioTrack.stop()
-                    audioTrack.release()
-                } catch (e: Exception) {}
-            }.start()
+    private fun ensureTrackLimit() {
+        while (allTracks.size >= maxSimultaneousTracks) {
+            val oldest = allTracks.removeAt(0)
+            try {
+                oldest.second.stop()
+                oldest.second.release()
+            } catch (e: Exception) {}
         }
     }
 
     override fun stopNote(note: String) {
         activeTracks.remove(note)?.let { track ->
-            try {
-                track.stop()
-                track.release()
-            } catch (e: Exception) {}
+            synchronized(this) {
+                try {
+                    track.stop()
+                    track.release()
+                    allTracks.removeAll { it.second == track }
+                } catch (e: Exception) {}
+            }
         }
     }
 
